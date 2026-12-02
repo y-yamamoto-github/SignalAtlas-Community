@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>ja</string>
+    <key>CFBundleDisplayName</key>
+    <string>Signal Atlas</string>
+    <key>CFBundleExecutable</key>
+    <string>SignalAtlas</string>
+    <key>CFBundleIconFile</key>
+    <string>SignalAtlas.icns</string>
+    <key>CFBundleIdentifier</key>
+    <string>local.signalatlas.desktop</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Signal Atlas</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.11.0</string>
+    <key>CFBundleVersion</key>
+    <string>15</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSLocationUsageDescription</key>
+    <string>周辺のWi-Fi名（SSID）とアクセスポイント（BSSID）を取得し、電波強度とチャンネルの重なりを表示するために使用します。</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>周辺のWi-Fi名（SSID）とアクセスポイント（BSSID）を取得し、電波強度とチャンネルの重なりを表示するために使用します。</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>指定したLAN内のHTTPまたはiPerf3サーバーに接続し、この測定地点の通信速度を測るために使用します。</string>
+</dict>
+</plist>

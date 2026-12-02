@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+/dist/
+/desktop/windows/bin/
+/desktop/windows/obj/
+/tests/windows-radio/bin/
+/tests/windows-radio/obj/

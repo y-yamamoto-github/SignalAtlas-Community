@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0b182a" />
+    <title>Signal Atlas · Wi-Fi ヒートマップ</title>
+    <link rel="icon" href="/mark.png" type="image/png" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/radio-charts.css" />
+    <link rel="stylesheet" href="/map-view.css" />
+    <script src="/icons.js" defer></script>
+    <script src="/survey-map.js" defer></script>
+    <script src="/storage.js" defer></script>
+    <script src="/exports.js" defer></script>
+    <script src="/table-sort.js" defer></script>
+    <script src="/radio-charts.js" defer></script>
+    <script src="/map-metrics.js" defer></script>
+    <script src="/map-view.js" defer></script>
+    <script src="/map-camera.js" defer></script>
+    <script src="/map-gestures.js" defer></script>
+    <script src="/decay-picker.js" defer></script>
+    <script src="/graph-host.js" defer></script>
+    <script src="/radio-panel.js" defer></script>
+    <script src="/point-tests.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="top-inner">
+        <a href="#map" class="brand" aria-label="Signal Atlas ヒートマップ"
+          ><img src="/mark.png" alt="" /><span>Signal <b>Atlas</b></span></a
+        >
+        <nav class="main-nav" aria-label="ワークスペース">
+          <button id="tab-map" class="nav-link" aria-current="page">
+            <i data-icon="map"></i>ヒートマップ
+          </button>
+          <button id="tab-radio" class="nav-link">
+            <i data-icon="wifi"></i>SSID一覧
+          </button>
+          <button id="tab-log" class="nav-link">
+            <i data-icon="list"></i>測定ログ
+          </button>
+        </nav>
+        <div class="actions">
+          <div class="menu-wrap">
+            <button class="btn small" id="export" aria-expanded="false" aria-controls="export-menu" disabled>
+              <i data-icon="download"></i>書き出し
+            </button>
+            <div class="menu" id="export-menu" hidden>
+              <button data-export="png">
+                <i data-icon="image"></i>マップ画像（PNG）
+              </button>
+              <button data-export="csv">
+                <i data-icon="list"></i>測定ログ（CSV）
+              </button>
+              <button data-export="backup">
+                <i data-icon="archive"></i>調査データ（JSON）
+              </button>
+            </div>
+          </div>
+          <button class="btn small primary" id="new" disabled>
+            <i data-icon="plus"></i>新規調査
+          </button>
+          <button class="icon-btn help" id="help" title="使い方" aria-label="使い方">
+            <i data-icon="help"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <h1 id="heading" class="visually-hidden">Wi-Fi ヒートマップ</h1>
+      <section class="card survey-empty" id="empty-survey" aria-labelledby="empty-survey-title" hidden>
+        <h2 id="empty-survey-title">調査を始める</h2>
+        <p>新規調査を作成するか、保存した調査データ（JSON）を読み込めます。</p>
+        <button class="btn primary" id="empty-new">
+          <i data-icon="plus"></i>新規調査
+        </button>
+      </section>
+      <div id="map-view" class="layout" hidden>
+        <section class="card map-card" aria-label="フロアマップ">
+          <div class="card-head">
+            <label class="project-field">
+              <span>調査</span>
+              <select id="project-select"></select>
+            </label>
+            <div class="map-actions">
+              <span class="demo-badge" id="demo-badge" hidden>デモデータ</span>
+              <button class="btn small danger" id="delete-survey">調査を削除</button>
+              <div class="menu-wrap">
+                <button class="btn small" id="layers" aria-expanded="false"
+                  aria-controls="layers-menu" aria-label="表示設定" title="表示設定">
+                  <i data-icon="layers"></i><span>表示設定</span>
+                </button>
+                <div class="menu layer-menu" id="layers-menu" hidden>
+                  <label
+                    ><input
+                      type="checkbox"
+                      id="show-heat"
+                      checked
+                    />ヒートマップ</label
+                  >
+                  <label
+                    ><input
+                      type="checkbox"
+                      id="show-pins"
+                      checked
+                    />測定地点</label
+                  >
+                  <label><input type="checkbox" id="show-repeaters" checked />中継器を含める</label>
+                  <label><input type="checkbox" id="show-antennas" checked />延長ケーブル・アンテナを含める</label>
+                  <label class="range-label" for="opacity"
+                    >色の濃さ <output id="opacity-value">82%</output></label
+                  >
+                  <input
+                    type="range"
+                    id="opacity"
+                    min="0"
+                    max="100"
+                    value="82"
+                  />
+                </div>
+              </div>
+              <button class="btn small" id="expand" title="マップの表示領域を広げる"
+                aria-label="マップの表示領域を広げる" aria-pressed="false">
+                <i data-icon="expand"></i>
+              </button>
+            </div>
+          </div>
+          <section class="metric-toolbar" aria-label="マップの表示条件">
+            <div class="metric-fields">
+              <label>マップの種類<select id="map-metric"></select></label>
+              <label id="metric-ssid-wrap">対象SSID<select id="metric-ssid"></select></label>
+              <label id="metric-category-wrap" hidden><span id="metric-category-label"></span><select id="metric-category"></select></label>
+              <label id="metric-threshold-wrap" hidden><span id="metric-threshold-label">判定基準</span>
+                <span class="metric-number"><input id="metric-threshold" type="number" required /><span id="metric-threshold-unit"></span></span>
+              </label>
+              <div class="ap-actions">
+                <button class="btn small" id="ap-add" aria-pressed="false">
+                  <i data-icon="plus"></i>AP・中継器を追加
+                </button>
+                <button class="btn small" id="ap-propagation" aria-pressed="false">
+                  <i data-icon="wifi"></i>APからの減衰
+                </button>
+                <button class="btn small" id="obstruction-pins-toggle" aria-pressed="true" hidden>
+                  <i data-icon="alert"></i>障害候補ピン
+                </button>
+              </div>
+            </div>
+            <details id="decay-picker" class="decay-picker" open hidden>
+              <summary>減衰の表示対象 <span id="decay-picker-count"></span></summary>
+              <div id="decay-picker-list" class="decay-picker-list"></div>
+            </details>
+            <p class="ap-placement-hint" id="ap-placement-hint" role="status" hidden></p>
+          </section>
+          <div class="map-stage" id="stage">
+            <div class="canvas-frame" id="frame">
+              <canvas
+                id="map"
+                tabindex="0"
+                aria-label="フロアマップ。矢印キーで位置を動かし、Enterで地点を選択します。"
+                title="2本指を開閉して拡大・縮小。拡大後はドラッグで移動できます。"
+              ></canvas
+              ><div id="ap-pins" role="group" aria-label="AP・中継器・延長アンテナの位置" hidden></div>
+              <div id="obstruction-pins" role="group" aria-label="電波の障害候補" hidden></div>
+              <span id="crosshair" hidden></span>
+            </div>
+            <div class="map-zoom-controls" role="group" aria-label="図面の拡大・縮小">
+              <button type="button" id="map-zoom-out" aria-label="図面を縮小" title="図面を縮小">−</button>
+              <output id="map-zoom-level" aria-label="表示倍率" aria-live="off">100%</output>
+              <button type="button" id="map-zoom-in" aria-label="図面を拡大" title="図面を拡大">＋</button>
+              <button type="button" id="map-zoom-reset" title="図面全体を表示（100%）">全体表示</button>
+            </div>
+          </div>
+          <div class="metric-legend" id="metric-legend" aria-label="マップの凡例"></div>
+          <p class="metric-availability ap-status" id="ap-status" role="status" hidden></p>
+          <p class="metric-availability obstruction-status" id="obstruction-status" role="status" hidden></p>
+          <p class="metric-availability" id="metric-availability" role="status"></p>
+          <div class="map-note">
+            <p id="map-hint"></p>
+            <details>
+              <summary>指標の説明</summary>
+              <p id="metric-description"></p>
+            </details>
+          </div>
+        </section>
+        <aside class="card map-sidebar">
+          <section class="summary">
+            <h2 id="summary-heading">マップの集計</h2>
+            <div class="summary-main">
+              <div>
+                <div class="summary-label" id="summary-label">平均信号レベル</div>
+                <div class="big-reading">
+                  <strong id="avg">—</strong><span id="summary-unit">dBm</span>
+                </div>
+              </div>
+            </div>
+            <div class="extremes">
+              <div>
+                <span id="summary-high">最大</span><b id="best">—</b
+                ><small id="summary-high-unit">dBm</small>
+              </div>
+              <div>
+                <span id="summary-low">最小</span
+                ><b id="worst">—</b><small id="summary-low-unit">dBm</small>
+              </div>
+            </div>
+            <button class="summary-link" data-open-graph="link">
+              <i data-icon="activity"></i>接続中Wi-Fiのグラフ <i data-icon="arrow"></i>
+            </button>
+          </section>
+          <section class="point-card">
+            <div class="rail-head">
+              <h2>測定地点</h2>
+              <span class="count" id="point-count">0</span>
+            </div>
+            <div id="point-list"></div>
+            <button class="all-points" id="all-points">
+              測定ログを開く<i data-icon="arrow"></i>
+            </button>
+          </section>
+        </aside>
+      </div>
+      <section id="radio-view" aria-label="SSID一覧" hidden>
+        <div class="card radio-controls">
+          <div class="radio-fields">
+            <label class="project-field">
+              <span>調査</span>
+              <select id="radio-project"></select>
+            </label>
+            <label class="project-field">
+              <span>スキャン地点</span>
+              <select id="scan-place"></select>
+            </label>
+          </div>
+          <div class="monitor-toolbar">
+            <div class="monitor-actions">
+              <button class="btn small primary" id="radio-scan">
+                <i data-icon="wifi"></i><span>周辺をスキャン</span>
+              </button>
+              <button class="btn small" id="radio-tracking" aria-pressed="false">
+                <i data-icon="activity"></i><span>リアルタイム計測を開始</span>
+              </button>
+              <label class="cadence">
+                更新の目安
+                <select id="scan-interval">
+                  <option value="2">2 秒</option>
+                  <option value="5" selected>5 秒</option>
+                  <option value="10">10 秒</option>
+                </select>
+              </label>
+            </div>
+            <span class="scan-state" id="monitor-state" data-mode="idle" role="status">待機中</span>
+          </div>
+          <p id="scan-status" class="scan-feedback" role="status"></p>
+        </div>
+        <div class="ssid-access" id="ssid-access" hidden>
+          <i data-icon="wifi"></i>
+          <span id="ssid-access-note"></span>
+          <button class="text-btn" id="scan-identify" hidden>
+            SSIDを再取得
+          </button>
+          <button class="text-btn" id="location-settings" hidden>
+            位置情報の設定を開く
+          </button>
+        </div>
+        <p class="error" id="scan-error" role="alert" hidden></p>
+        <div class="graph-launchers">
+          <button class="btn small" data-open-graph="signal">
+            <i data-icon="activity"></i>電波強度グラフを開く
+          </button>
+          <button class="btn small" data-open-graph="channel">
+            <i data-icon="layers"></i>チャンネルグラフを開く
+          </button>
+        </div>
+        <div id="ssid-inventory"></div>
+      </section>
+      <section class="card log-card" id="log-view" hidden>
+        <div class="log-head">
+          <div>
+            <h2 id="log-title"></h2>
+            <p id="log-meta"></p>
+          </div>
+          <div class="log-actions">
+            <button class="btn small" data-open-graph="survey">
+              <i data-icon="activity"></i>測定地点のグラフ
+            </button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr id="log-headings"></tr>
+            </thead>
+            <tbody id="log-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="empty-log" hidden>
+          図面上で測定すると、ここに記録が表示されます。
+        </p>
+      </section>
+    </main>
+    <dialog id="dialog">
+      <div class="dialog-inner">
+        <button class="icon-btn close" id="close" aria-label="閉じる">
+          <i data-icon="x"></i>
+        </button>
+        <div id="dialog-content"></div>
+      </div>
+    </dialog>
+    <div id="notice" class="toast" role="status" hidden></div>
+  </body>
+</html>

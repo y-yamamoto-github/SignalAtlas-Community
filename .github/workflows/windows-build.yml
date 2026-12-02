@@ -1,0 +1,186 @@
+name: Build Windows executable
+run-name: Windows x64 ${{ github.sha }}
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      signpath_mode:
+        description: Verify the SignPath build inputs or request a release signature
+        type: choice
+        options:
+          - validate
+          - sign
+        default: validate
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    outputs:
+      artifact_id: ${{ steps.unsigned.outputs.artifact-id }}
+      notices_hash: ${{ steps.metadata.outputs.notices_hash }}
+      payload_hash: ${{ steps.metadata.outputs.payload_hash }}
+      product_version: ${{ steps.metadata.outputs.product_version }}
+      file_version: ${{ steps.metadata.outputs.file_version }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check release signing selection
+        if: ${{ inputs.signpath_mode == 'sign' }}
+        env:
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if (!$env:SIGNPATH_PROJECT_SLUG) { throw 'Configure the approved SignPath project before requesting release signing.' }
+          if ($env:GITHUB_REF -ne "refs/heads/$env:DEFAULT_BRANCH") {
+            throw 'Run SignPath release signing from the default branch.'
+          }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test the application
+        run: |
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test (Get-ChildItem tests/*.js).FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/windows-radio/WindowsRadio.Tests.csproj
+      - name: Build the self-contained executable
+        run: ./scripts/build_windows.ps1
+      - name: Ensure WebView2 is installed on the Windows runner
+        run: |
+          $client = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          $paths = @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$client",
+                     "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$client")
+          $versions = foreach ($key in $paths) {
+            (Get-ItemProperty -LiteralPath $key -Name pv -ErrorAction SilentlyContinue).pv
+          }
+          if (!($versions | Where-Object { $_ -and [version]$_ -gt [version]"0.0.0.0" })) {
+            $installer = Join-Path $env:RUNNER_TEMP "WebView2Setup.exe"
+            Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $installer
+            $signature = Get-AuthenticodeSignature $installer
+            if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+              throw "Could not verify the WebView2 installer."
+            }
+            $install = Start-Process $installer -ArgumentList "/silent", "/install" -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "WebView2 installation failed: $($install.ExitCode)" }
+          }
+      - name: Open the packaged desktop and graph windows
+        run: |
+          $exe = (Resolve-Path "dist/SignalAtlas-Windows-x64.exe").Path
+          $image = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($image, 0x3c)
+          if ([BitConverter]::ToUInt16($image, $pe + 4) -ne 0x8664 -or
+              [BitConverter]::ToUInt16($image, $pe + 24 + 68) -ne 2) {
+            throw "Expected a 64-bit Windows GUI executable."
+          }
+          $errors = Join-Path $env:RUNNER_TEMP "signal-atlas-smoke-errors.txt"
+          $app = Start-Process $exe -ArgumentList "--smoke-test" -PassThru -RedirectStandardError $errors
+          try {
+            if (!$app.WaitForExit(120000)) { throw "Desktop smoke test timed out." }
+            if ($app.ExitCode -ne 0) { throw "Desktop smoke test failed: $($app.ExitCode)" }
+          } finally {
+            if (!$app.HasExited) { taskkill /PID $app.Id /T /F | Out-Null }
+            Get-Content -LiteralPath $errors -ErrorAction SilentlyContinue
+          }
+      - name: Read the Windows release metadata
+        id: metadata
+        run: |
+          $exe = Get-Item -LiteralPath 'dist/SignalAtlas-Windows-x64.exe'
+          $metadata = $exe.VersionInfo
+          $project = [xml](Get-Content -Raw 'desktop/windows/SignalAtlas.csproj')
+          $version = [string]$project.Project.PropertyGroup.Version
+          if ($metadata.ProductName -cne 'Signal Atlas' -or
+              $metadata.ProductVersion -cne "$version+$env:GITHUB_SHA" -or $metadata.FileVersion -ne "$version.0") {
+            throw "Unexpected Windows release metadata: $($metadata.ProductName) $($metadata.ProductVersion) $($metadata.FileVersion)"
+          }
+          $payload = python scripts/windows_payload_hash.py $exe.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $notices = (Get-FileHash dist/SignalAtlas-Windows-THIRD-PARTY-NOTICES.txt -Algorithm SHA256).Hash
+          "notices_hash=$notices" >> $env:GITHUB_OUTPUT
+          "payload_hash=$payload" >> $env:GITHUB_OUTPUT
+          "product_version=$($metadata.ProductVersion)" >> $env:GITHUB_OUTPUT
+          "file_version=$($metadata.FileVersion)" >> $env:GITHUB_OUTPUT
+      - id: unsigned
+        if: ${{ inputs.signpath_mode == 'sign' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signal-atlas-windows-x64
+          path: |
+            dist/SignalAtlas-Windows-x64.exe
+            dist/SignalAtlas-Windows-THIRD-PARTY-NOTICES.txt
+          if-no-files-found: error
+
+  signpath:
+    name: Sign and verify the Windows EXE
+    needs: windows
+    if: ${{ inputs.signpath_mode == 'sign' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    environment: signpath-release
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Sign the uploaded artifact using SignPath
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-exe
+          github-artifact-id: ${{ needs.windows.outputs.artifact_id }}
+          parameters: |
+            productVersion: ${{ toJSON(needs.windows.outputs.product_version) }}
+            fileVersion: ${{ toJSON(needs.windows.outputs.file_version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3000
+          output-artifact-directory: signed
+      - name: Verify the signed executable and record its SHA-256
+        env:
+          EXPECTED_NOTICES: ${{ needs.windows.outputs.notices_hash }}
+          EXPECTED_PAYLOAD: ${{ needs.windows.outputs.payload_hash }}
+        run: |
+          $exe = Get-Item -LiteralPath 'signed/SignalAtlas-Windows-x64.exe'
+          $signature = Get-AuthenticodeSignature -LiteralPath $exe.FullName
+          $publisher = $signature.SignerCertificate
+          if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode' -or
+              !$signature.TimeStamperCertificate -or !$publisher -or
+              $publisher.GetNameInfo('SimpleName', $false) -ne 'SignPath Foundation') {
+            throw "Expected a trusted, timestamped Authenticode signature from SignPath Foundation."
+          }
+          $payload = python scripts/windows_payload_hash.py --signed $exe.FullName
+          if ($LASTEXITCODE -ne 0 -or $payload -ne $env:EXPECTED_PAYLOAD) {
+            throw 'The signed executable differs from the tested build payload.'
+          }
+          if ((Get-FileHash signed/SignalAtlas-Windows-THIRD-PARTY-NOTICES.txt -Algorithm SHA256).Hash -ne $env:EXPECTED_NOTICES) {
+            throw 'Third-party notices differ from the original build.'
+          }
+          $checksum = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
+          "$checksum  $($exe.Name)" | Set-Content 'signed/SHA256SUMS.txt' -Encoding ascii
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signal-atlas-windows-x64-signed
+          path: |
+            signed/SignalAtlas-Windows-x64.exe
+            signed/SHA256SUMS.txt
+            signed/SignalAtlas-Windows-THIRD-PARTY-NOTICES.txt
+          if-no-files-found: error

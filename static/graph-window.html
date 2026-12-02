@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b182a" />
+    <title>Signal Atlas · グラフ</title>
+    <link rel="icon" href="/mark.png" type="image/png" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/radio-charts.css" />
+    <link rel="stylesheet" href="/ssid-signal.css" />
+    <script defer src="/table-sort.js"></script>
+    <script defer src="/radio-charts.js"></script>
+    <script defer src="/signal-timeline.js"></script>
+    <script defer src="/ssid-signal.js"></script>
+    <script defer src="/graph-window.js"></script>
+  </head>
+  <body class="graph-window">
+    <main>
+      <header class="graph-context">
+        <div class="graph-context-title">
+          <img src="/mark.png" width="28" height="28" alt="" /><span
+            id="context"
+            >調査を読み込み中…</span
+          >
+        </div>
+        <button id="show-inventory" class="btn small">SSID一覧へ</button>
+      </header>
+      <div class="graph-capture" id="capture-tools" hidden>
+        <button id="tracking" class="btn primary small">
+          リアルタイム計測を開始
+        </button>
+        <button id="once" class="btn small">周辺を再スキャン</button>
+        <span class="scan-state" id="capture-status" role="status"></span>
+      </div>
+      <p role="status" class="ssid-access" id="capture-note" hidden></p>
+      <div id="single-graph"></div>
+      <p class="error" id="graph-error" role="alert" hidden></p>
+    </main>
+  </body>
+</html>

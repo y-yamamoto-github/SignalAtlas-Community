@@ -1,0 +1,548 @@
+.ss-chart {
+  --ss-label: var(--muted);
+  --ss-line: var(--border);
+  min-width: 0;
+  padding: clamp(14px, 2.5vw, 28px);
+  font-variant-numeric: tabular-nums;
+}
+.ss-header,
+.ss-legend-head,
+.ss-pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.ss-header {
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+.ss-header h2,
+.ss-legend-head h4 {
+  margin: 0;
+  color: var(--ink);
+}
+.ss-header h2 {
+  font-size: clamp(19px, 2.6vw, 25px);
+  line-height: 1.35;
+}
+.ss-context,
+.ss-timestamp span,
+.ss-detail,
+.ss-note,
+.ss-compare,
+.ss-axis-title {
+  color: var(--ss-label);
+  font-size: 12px;
+}
+.ss-context {
+  margin: 6px 0 0;
+}
+.ss-timestamp {
+  display: grid;
+  gap: 2px;
+  text-align: right;
+}
+.ss-timestamp time {
+  color: var(--amber);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.ss-name {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  text-align: left;
+}
+.ss-name strong {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 680;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.ss-detail {
+  font-weight: 450;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ss-reading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+.ss-reading strong {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 21px;
+  font-weight: 680;
+  line-height: 1.1;
+}
+.ss-reading small {
+  font-size: 11px;
+  font-weight: 530;
+  color: var(--ss-label);
+}
+.ss-bars {
+  padding: 0 14px;
+  border: 1px solid var(--ss-line);
+  border-radius: 10px;
+  background: var(--surface-inset);
+}
+.ss-bar-head,
+.ss-bar-row {
+  display: grid;
+  grid-template-columns: minmax(145px, 34%) 1fr 79px;
+  align-items: center;
+  gap: 14px;
+}
+.ss-bar-head,
+.ss-values thead th {
+  font-size: 12px;
+  color: var(--ss-label);
+  font-weight: 550;
+}
+.ss-bar-head {
+  padding: 10px 0;
+  position: sticky;
+  top: 0;
+  background: var(--surface-inset);
+  z-index: 1;
+}
+.ss-unit-head,
+.ss-bar-row > .ss-reading {
+  justify-self: end;
+}
+.ss-bar-row {
+  border-top: 1px solid var(--ss-line);
+  padding: 12px 0;
+}
+.ss-scale {
+  position: relative;
+  height: 16px;
+}
+.ss-scale span {
+  position: absolute;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.ss-scale span:first-child {
+  transform: none;
+}
+.ss-scale span:last-child {
+  transform: translateX(-100%);
+}
+.ss-track {
+  height: 10px;
+  background: #213449;
+  box-shadow: inset 0 0 0 1px #2f43586b;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.ss-bar {
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background-image: linear-gradient(90deg, #08162742, transparent 90%);
+}
+.ss-plot-panel {
+  padding: 10px 10px 0;
+  background: var(--surface-inset);
+  border: 1px solid var(--ss-line);
+  border-radius: 10px;
+}
+.ss-timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.ss-follow {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--ss-line);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.ss-follow[aria-pressed="true"] {
+  border-color: #387268;
+  background: var(--mint);
+  color: var(--green);
+}
+.ss-follow:hover {
+  border-color: var(--green);
+}
+.ss-timeline-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+.ss-timeline-scroll:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.ss-timeline-scroll::-webkit-scrollbar {
+  height: 12px;
+}
+.ss-timeline-scroll::-webkit-scrollbar-track {
+  border-radius: 6px;
+  background: var(--surface-raised);
+}
+.ss-timeline-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid var(--surface-raised);
+  border-radius: 6px;
+  background: var(--muted);
+}
+.ss-timeline-track {
+  position: relative;
+  min-width: 100%;
+}
+.ss-timeline-svg {
+  position: sticky;
+  left: 0;
+}
+.ss-breakdown {
+  margin-bottom: 12px;
+}
+.ss-breakdown-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  margin-bottom: 6px;
+}
+.ss-breakdown-head h3 {
+  margin: 0 auto 0 0;
+  font-size: 14px;
+}
+.ss-plot-key {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 178px), 1fr));
+  align-items: start;
+  gap: 2px 8px;
+  list-style: none;
+  padding: 4px;
+  margin: 0;
+  border: 1px solid var(--ss-line);
+  border-radius: 8px;
+  background: var(--surface-inset);
+}
+.ss-key-toggle {
+  display: grid;
+  grid-template-columns: 16px 22px minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  border-radius: 5px;
+  padding: 4px 5px;
+  cursor: pointer;
+}
+.ss-key-toggle:hover,
+.ss-key-toggle:focus-within {
+  background: var(--surface-raised);
+}
+.ss-key-toggle input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--green);
+}
+.ss-key-toggle input:not(:checked) ~ .ss-symbol {
+  opacity: 0.35;
+}
+.ss-key-toggle input:not(:checked) ~ .ss-key-name {
+  color: var(--ss-label);
+}
+.ss-key-name {
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 620;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.ss-key-name small {
+  color: var(--ss-label);
+  font-size: 11px;
+  font-weight: 480;
+  margin-inline-start: 5px;
+}
+.ss-key-scroll {
+  max-height: clamp(110px, 23vh, 205px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.ss-range {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  margin: 0;
+  border: 1px solid var(--ss-line);
+  border-radius: 7px;
+  background: var(--surface-inset);
+}
+.ss-range button {
+  padding: 4px 10px;
+  color: var(--ss-label);
+  font-size: 12px;
+  border-radius: 5px;
+}
+.ss-range button[aria-pressed="true"] {
+  background: #18403f;
+  color: var(--green);
+  box-shadow: inset 0 0 0 1px #387268;
+  font-weight: 620;
+}
+.ss-range button:hover:not([aria-pressed="true"]) {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+.ss-axis-title {
+  font-weight: 600;
+}
+.ss-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ss-svg text {
+  fill: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+}
+.ss-grid {
+  stroke: #30435a;
+  stroke-width: 1;
+}
+.ss-cursor {
+  stroke: var(--amber);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 4;
+}
+.ss-legend {
+  margin-top: 19px;
+}
+.ss-legend-head h4 {
+  font-size: 16px;
+}
+.ss-compare {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.ss-compare select {
+  max-width: 100%;
+  border: 1px solid var(--border);
+  background: var(--surface-inset);
+  color: var(--ink);
+  border-radius: 5px;
+  padding: 4px 6px;
+  font: inherit;
+}
+.ss-values {
+  width: 100%;
+  margin-top: 9px;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.ss-values th,
+.ss-values td {
+  border-bottom: 1px solid var(--ss-line);
+}
+.ss-values thead th {
+  background: var(--surface-raised);
+  padding: 6px 5px;
+}
+.ss-values th:first-child {
+  text-align: left;
+  padding-left: 8px;
+}
+.ss-values th:nth-child(2) {
+  width: 28%;
+}
+.ss-values th:nth-child(3) {
+  width: 19%;
+  min-width: 70px;
+}
+.ss-values th:nth-child(4) {
+  width: 15%;
+  min-width: 72px;
+}
+.ss-values td,
+.ss-values thead th:not(:first-child) {
+  text-align: right;
+}
+.ss-values .ss-address,
+.ss-values thead th:nth-child(2) {
+  text-align: left;
+}
+.ss-values .ss-address {
+  color: var(--ss-label);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.ss-values tbody th,
+.ss-values td {
+  padding: 9px 5px;
+}
+.ss-values tbody th {
+  white-space: normal;
+  background: transparent;
+}
+.ss-values .ss-reading strong {
+  font-size: 18px;
+}
+.ss-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.ss-symbol {
+  flex: 0 0 26px;
+  height: 14px;
+  position: relative;
+}
+.ss-symbol::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  border-top: 2px solid currentColor;
+}
+.ss-pattern-1::before {
+  border-top-style: dashed;
+}
+.ss-pattern-2::before {
+  border-top-style: dotted;
+}
+.ss-symbol i {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  inset: 2.5px auto auto 8.5px;
+  background: currentColor;
+}
+.ss-shape-circle {
+  border-radius: 50%;
+}
+.ss-shape-diamond {
+  transform: scale(0.9) rotate(45deg);
+}
+.ss-shape-triangle {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.ss-delta {
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.ss-up {
+  color: var(--green);
+}
+.ss-down {
+  color: var(--amber);
+}
+.ss-unseen {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ss-last-seen {
+  display: block;
+  margin-top: 3px;
+  color: var(--ss-label);
+  font-size: 11px;
+}
+.ss-pager {
+  margin-top: 12px;
+  justify-content: flex-end;
+  font-size: 12px;
+}
+.ss-note {
+  margin: 12px 0 0;
+  line-height: 1.6;
+}
+.ss-note + .ss-note {
+  margin-top: 3px;
+}
+@media (max-width: 590px) {
+  .ss-bar-row,
+  .ss-bar-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+  }
+  .ss-bar-head .ss-scale {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .ss-bar-head > .ss-unit-head {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .ss-bar-row .ss-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 10px;
+  }
+  .ss-bar-row > .ss-reading {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .ss-values th:nth-child(3) {
+    width: 79px;
+  }
+  .ss-values th:nth-child(4) {
+    width: 69px;
+  }
+  .ss-identity {
+    gap: 5px;
+  }
+  .ss-symbol {
+    flex-basis: 16px;
+  }
+  .ss-symbol i {
+    left: 4px;
+  }
+  .ss-values .ss-name strong {
+    font-size: 13px;
+  }
+  .ss-values .ss-detail {
+    font-size: 11px;
+  }
+  .ss-values td,
+  .ss-values th:first-child {
+    padding-inline: 2px;
+  }
+}
+@media (max-width: 390px) {
+  .ss-header {
+    margin-bottom: 12px;
+  }
+  .ss-timestamp {
+    text-align: left;
+    grid-auto-flow: column;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .ss-identity {
+    align-items: flex-start;
+  }
+}

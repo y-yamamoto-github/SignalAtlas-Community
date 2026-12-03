@@ -64,8 +64,13 @@ def _mac_reading():
     return reading
 
 
+def _iw_command():
+    # Debian installs iw in /usr/sbin, which some desktop launchers omit from PATH.
+    return shutil.which("iw") or shutil.which("iw", path="/usr/sbin:/sbin")
+
+
 def _linux_reading():
-    iw = shutil.which("iw")
+    iw = _iw_command()
     if not iw:
         raise RadioError("自動計測には iw が必要です。iw をインストールするか、手入力で記録してください。")
     interfaces = re.findall(r"^\s*Interface (.+)$", _run([iw, "dev"]), re.MULTILINE)
@@ -85,7 +90,11 @@ def _linux_reading():
             continue
         # For multi-link associations 'Connected to' is the MLD address.
         bssid = None if re.search(r"^\s*Link \d+ BSSID ", link, re.MULTILINE) else peer[1].lower()
-        return dict(rssi=int(signal[1]), ssid=_iw_ssid(link), bssid=bssid, source="iw")
+        reading = dict(rssi=int(signal[1]), ssid=_iw_ssid(link), bssid=bssid, source="iw")
+        rate = re.search(r"^[ \t]*tx bitrate: (\d+(?:\.\d+)?) MBit/s\b", link, re.MULTILINE)
+        if rate and float(rate[1]) > 0:
+            reading["txRateMbps"] = float(rate[1])
+        return reading
     if failure:
         raise failure
     raise RadioError("接続中のWi-Fiが見つかりません。対象のWi-Fiに接続して再計測してください。")
@@ -267,7 +276,7 @@ def _iw_ssid(text):
     return raw.decode("utf-8", errors="replace") if raw.strip(b"\0") else None
 
 
-def _iw_scan_results(output, max_age_ms):
+def _iw_scan_results(output, max_age_ms, *, require_age=False):
     networks = []
     for block in re.split(r"(?=^BSS )", output, flags=re.MULTILINE):
         peer = re.match(r"BSS ((?:[\da-fA-F]{2}:){5}[\da-fA-F]{2})\b", block)
@@ -277,7 +286,7 @@ def _iw_scan_results(output, max_age_ms):
         last_seen = re.search(r"^[ \t]*last seen: (\d+) ms ago", block, re.MULTILINE)
         if not peer or not signal or not frequency:
             continue
-        if last_seen and int(last_seen[1]) > max_age_ms:
+        if (require_age and not last_seen) or (last_seen and int(last_seen[1]) > max_age_ms):
             continue
         freq = int(frequency[1])
         band_channel = _band_channel(freq)
@@ -304,23 +313,54 @@ def _iw_scan_results(output, max_age_ms):
     return networks
 
 
+def _networkmanager_scan(iw, interface):
+    nmcli, busctl = shutil.which("nmcli"), shutil.which("busctl")
+    if not nmcli or not busctl:
+        raise RadioError("iw のスキャン権限がない場合は、NetworkManager、nmcli、busctl が必要です。")
+    device = _run([nmcli, "-g", "GENERAL.DBUS-PATH", "device", "show", interface]).strip()
+    if not re.fullmatch(r"/org/freedesktop/NetworkManager/Devices/\d+", device):
+        raise RadioError("NetworkManagerの管理対象にWi-Fiアダプターが見つかりません。")
+
+    def last_scan():
+        result = _run([busctl, "--system", "get-property", "org.freedesktop.NetworkManager", device,
+                       "org.freedesktop.NetworkManager.Device.Wireless", "LastScan"])
+        match = re.fullmatch(r"x (-?\d+)", result.strip())
+        if not match:
+            raise RadioError("NetworkManagerのスキャン完了時刻を確認できません。")
+        return int(match[1])
+
+    previous = last_scan()
+    start = time.monotonic()
+    # nmcli normally waits for the scan but can return a cached list on failure.
+    # LastScan advances only on completion. Read actual dBm from the kernel.
+    _run([nmcli, "-g", "BSSID", "device", "wifi", "list", "ifname", interface,
+          "--rescan", "yes"], timeout=45)
+    if last_scan() <= previous:
+        raise RadioError("新しいスキャンを確認できません。Wi-Fiの電源とNetworkManagerのスキャン権限を確認してください。")
+    output = _run([iw, "dev", interface, "scan", "dump"])
+    return _iw_scan_results(output, (time.monotonic() - start) * 1000 + 250, require_age=True)
+
+
 def _linux_scan():
-    iw = shutil.which("iw")
+    iw = _iw_command()
     if not iw:
         raise RadioError("周辺Wi-Fiの取得には iw が必要です。測定用PCに iw をインストールしてください。")
     interfaces = re.findall(r"^[ \t]*Interface (.+)$", _run([iw, "dev"]), re.MULTILINE)
     if not interfaces:
         raise RadioError("無線アダプターが見つかりません。Wi-Fiの状態を確認してください。")
-    failure = None
+    failure = RadioError("周辺Wi-Fiを取得できません。Wi-Fiの電源とスキャン権限を確認してください。")
     for interface in interfaces:
         start = time.monotonic()
         try:
             output = _run([iw, "dev", interface, "scan", "passive"], timeout=45)
-        except RadioError as exc:
-            failure = exc
-            continue
+        except RadioError:
+            try:
+                return _networkmanager_scan(iw, interface)
+            except RadioError as exc:
+                failure = exc
+                continue
         return _iw_scan_results(output, (time.monotonic() - start) * 1000 + 250)
-    raise RadioError("周辺Wi-Fiを取得できません。無線アダプターの電源、利用状況、iw のスキャン権限を確認してください。") from failure
+    raise failure
 
 
 def scan_networks():

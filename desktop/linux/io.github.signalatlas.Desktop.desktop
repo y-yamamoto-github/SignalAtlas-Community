@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Signal Atlas
+GenericName=Wi-Fi Survey
+GenericName[ja]=Wi-Fi電波調査
+Comment=Map Wi-Fi signal strength and channel usage
+Comment[ja]=Wi-Fiの電波強度とチャンネル使用状況を図面に記録
+Exec=signal-atlas
+Icon=signal-atlas
+Terminal=false
+Categories=Network;

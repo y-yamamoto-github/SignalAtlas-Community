@@ -94,6 +94,16 @@ class LinuxRadioTest(unittest.TestCase):
         with self.assertRaises(wifi_radio.RadioError):
             wifi_radio.get_reading()
 
+    def test_reads_iw_outside_desktop_path_and_reports_tx_link_rate(self):
+        self.which.side_effect = [None, self.iw]
+        self.run_command.side_effect = [
+            "phy#0\n\tInterface wlan0\n",
+            "Connected to 00:00:5e:00:53:01 (on wlan0)\n\tsignal: -43 dBm\n"
+            "\trx bitrate: 866.7 MBit/s\n\ttx bitrate: 433.3 MBit/s 80MHz VHT-MCS 9\n",
+        ]
+        self.assertEqual(wifi_radio.get_reading()["txRateMbps"], 433.3)
+        self.which.assert_called_with("iw", path="/usr/sbin:/sbin")
+
     def test_quality_percentage_is_not_a_dbm_measurement(self):
         self.run_command.side_effect = [
             "phy#0\n\tInterface wlan0\n",
@@ -131,9 +141,45 @@ class LinuxRadioTest(unittest.TestCase):
         self.run_command.assert_called_with([self.iw, "dev", "wlan0", "scan", "passive"], timeout=45)
 
     def test_scan_permission_error_and_unavailable_adapters(self):
+        self.which.side_effect = lambda name: self.iw if name == "iw" else None
         self.run_command.side_effect = ["phy#0\n\tInterface wlan0\n", wifi_radio.RadioError("failed")]
         with self.assertRaisesRegex(wifi_radio.RadioError, "権限"):
             wifi_radio.scan_networks()
         self.run_command.side_effect = ["phy#0\n"]
         with self.assertRaisesRegex(wifi_radio.RadioError, "無線アダプター"):
             wifi_radio.scan_networks()
+
+    def test_networkmanager_refresh_reads_fresh_dbm_observations_without_elevation(self):
+        self.which.side_effect = lambda name: self.iw if name == "iw" else "/usr/bin/" + name
+        device = "/org/freedesktop/NetworkManager/Devices/2"
+
+        def observation(last_octet, signal, age):
+            return (f"BSS 00:00:5e:00:53:{last_octet}(on wlan0)\n"
+                    f"\tfreq: 5260.0\n\tsignal: {signal}\n\tSSID: lab\n{age}")
+
+        dump = (observation("01", "-61.50 dBm", "\tlast seen: 12 ms ago\n") +
+                observation("02", "-41 dBm", "\tlast seen: 5000 ms ago\n") +
+                observation("03", "-31 dBm", "") +
+                observation("04", "99/100", "\tlast seen: 5 ms ago\n"))
+        self.run_command.side_effect = [
+            "phy#0\n\tInterface wlan0\n", wifi_radio.RadioError("not permitted"),
+            device + "\n", "x 100\n", "irrelevant list", "x 750\n", dump,
+        ]
+        with patch.object(wifi_radio.time, "monotonic", side_effect=[1.0, 1.1, 1.8]):
+            found = wifi_radio.scan_networks()
+        self.assertEqual([(ap["bssid"], ap["rssi"], ap["channel"]) for ap in found],
+                         [("00:00:5e:00:53:01", -62, 52)])
+        self.assertIn(call(["/usr/bin/nmcli", "-g", "BSSID", "device", "wifi", "list",
+                            "ifname", "wlan0", "--rescan", "yes"], timeout=45),
+                      self.run_command.call_args_list)
+        self.run_command.assert_called_with([self.iw, "dev", "wlan0", "scan", "dump"])
+
+    def test_networkmanager_cached_list_does_not_become_a_measurement(self):
+        self.which.side_effect = lambda name: self.iw if name == "iw" else "/usr/bin/" + name
+        self.run_command.side_effect = [
+            "phy#0\n\tInterface wlan0\n", wifi_radio.RadioError("not permitted"),
+            "/org/freedesktop/NetworkManager/Devices/2\n", "x 100\n", "cached list", "x 100\n",
+        ]
+        with self.assertRaisesRegex(wifi_radio.RadioError, "新しいスキャン"):
+            wifi_radio.scan_networks()
+        self.assertFalse(any("dump" in entry.args[0] for entry in self.run_command.call_args_list))

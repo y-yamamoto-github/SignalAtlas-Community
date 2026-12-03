@@ -1,12 +1,12 @@
 # Signal Atlas
 
-Signal Atlas は、MacやWindowsノートPCを持ってフロアを歩き、地点ごとのWi-Fi環境を間取り図に記録するデスクトップアプリです。23種類のヒートマップを切り替えられます。SSIDごとの電波強度の推移とチャンネルの重なりは、別々の専用ウィンドウで比較できます。
+Signal Atlas は、Mac・Windows・Kali LinuxのノートPCを持ってフロアを歩き、地点ごとのWi-Fi環境を間取り図に記録するデスクトップアプリです。23種類のヒートマップを切り替えられます。SSIDごとの電波強度の推移とチャンネルの重なりは、別々の専用ウィンドウで比較できます。
 
 初回は調査を作成する画面が開きます。**新規調査** から調査を作成するか、保存した調査データ（JSON）を読み込めます。
 
 ## Project and distribution
 
-Signal Atlas maps Wi-Fi coverage on floor plans and helps identify weak coverage and channel congestion on macOS and Windows. This repository contains the source code and build instructions. A first-party license has not yet been selected. Third-party components retain their respective licenses.
+Signal Atlas maps Wi-Fi coverage on floor plans and helps identify weak coverage and channel congestion on macOS, Windows and Kali Linux. This repository contains the source code and build instructions. A first-party license has not yet been selected. Third-party components retain their respective licenses.
 
 ## Code signing policy
 
@@ -59,6 +59,23 @@ EXEには画面と.NETランタイムが含まれます。表示には **Microso
 無線の計測にはWindowsのWi-Fiアダプターを使います。位置情報の許可が必要と表示されたら、Windows設定で位置情報とデスクトップアプリのアクセスを確認してください。Windows版で取得できる通信性能は接続中のWi-Fiのリンク速度です。iPerf3の計測結果はJSONから取り込めます。
 
 開発時は.NET 10 SDKを用意して `./scripts/build_windows.ps1` を実行すると、`dist/SignalAtlas-Windows-x64.exe` が生成されます。Windows上で `--smoke-test` を指定して起動すると、一時プロファイルで専用画面とグラフの起動を検証できます。
+
+## Kali Linux でインストール・起動する
+
+Kali Rolling のグラフィカルデスクトップで使用できます。パッケージを保存したフォルダーで次を実行します。
+
+```sh
+sudo apt install ./signal-atlas_1.11.0-1_all.deb
+signal-atlas
+```
+
+デスクトップメニューの「ネットワーク → Signal Atlas」からも起動できます。起動と計測は通常のデスクトップユーザーで行います。グラフはそれぞれ専用ウィンドウで開きます。
+
+ソースからパッケージを作る場合は、Kali上でリポジトリのルートから `./scripts/build_linux_deb.sh` を実行します（ビルドには `python3` と `dpkg-deb` が必要です）。生成先は `dist/` です。パッケージにはCPU固有のバイナリを含まず、GTK・WebKitGTK・Wi-FiツールはAPTが端末のアーキテクチャに合わせてインストールします。
+
+**Wi-Fiの計測**　Kaliから認識できる無線アダプターが必要です。接続中のネットワークのRSSIと、ドライバーが返す送信リンク速度を `iw` から取得します。周辺スキャンでは必要に応じてNetworkManagerに再スキャンを依頼し、完了を確認したうえで新しいdBm観測値を読み取ります。Wi-Fiデバイスの有無と接続状態は `nmcli device status` で確認できます。仮想マシンに有線の仮想NICだけが見える構成では、USB Wi-Fiアダプターをゲストに接続すると周辺を測定できます。無線アダプターがなくても、手入力、保存した調査の閲覧・書き出しができます。
+
+**保存と削除**　調査はユーザーのXDGデータディレクトリ（通常は `~/.local/share/signal-atlas`）に保存されます。端末間の移行は「調査データ（JSON）」の書き出し・読み込みを使います。アプリの削除は `sudo apt remove signal-atlas` です。保存した調査はアプリの調査一覧から個別に削除できます。
 
 ## Pythonでブラウザー版を起動する
 
@@ -197,7 +214,7 @@ SSID一覧、測定ログ、チャンネルグラフの「APごとの判定」�
 
 ## 保存と書き出し
 
-Mac版・Windows専用ウィンドウ版は各アプリのIndexedDBに、ブラウザー版は使用中のブラウザープロファイル内のIndexedDBに調査を保存します。ブラウザー版の調査を再開するときは同じブラウザー・同じURLを使ってください。ポートを変えたり、`127.0.0.1` を `localhost` に変えたりすると、別の保存領域が開きます。
+Mac・Windows・Kali Linuxの専用ウィンドウ版は各アプリのIndexedDBに、ブラウザー版は使用中のブラウザープロファイル内のIndexedDBに調査を保存します。ブラウザー版の調査を再開するときは同じブラウザー・同じURLを使ってください。ポートを変えたり、`127.0.0.1` を `localhost` に変えたりすると、別の保存領域が開きます。
 
 | 「書き出し」の項目 | 用途 |
 | --- | --- |

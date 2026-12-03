@@ -1,5 +1,6 @@
 import http.client
 import json
+from contextlib import ExitStack
 from datetime import datetime
 import tempfile
 import threading
@@ -18,7 +19,7 @@ class QuietHandler(app.SurveyHandler):
 class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = app.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+        cls.server = app.SurveyServer(("127.0.0.1", 0), QuietHandler)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
 
@@ -99,6 +100,22 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(first[0][0], 503)
         with patch.object(app.wifi_radio, "scan_networks", return_value=[]):
             self.assertEqual(self.request("/api/scan")[0], 200)
+
+    def test_cold_load_queues_parallel_ui_requests(self):
+        # Delay accept until one browser's burst of asset requests is waiting.
+        with app.SurveyServer(("127.0.0.1", 0), QuietHandler) as server, ExitStack() as stack:
+            clients = []
+            for _ in range(16):
+                client = http.client.HTTPConnection(*server.server_address, timeout=3)
+                stack.callback(client.close)
+                client.request("HEAD", "/radio-change.js")
+                clients.append(client)
+            server.timeout = 3
+            for client in clients:
+                server.handle_request()
+            for client in clients:
+                with client.getresponse() as response:
+                    self.assertEqual(response.status, 200)
 
     def test_only_assets_inside_static_directory_are_served(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -25,6 +25,11 @@ STATIC_TYPES = {
 SCAN_LOCK = threading.Lock()
 
 
+class SurveyServer(ThreadingHTTPServer):
+    # A cold browser opens parallel connections for the UI scripts and styles.
+    request_queue_size = max(64, ThreadingHTTPServer.request_queue_size)
+
+
 class SurveyHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self._serve(head=False)
@@ -136,7 +141,7 @@ def main():
         parser.error("--port は 0 から 65535 の整数で指定してください。")
 
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), SurveyHandler)
+        server = SurveyServer(("127.0.0.1", args.port), SurveyHandler)
     except OSError as exc:
         print(f"サーバーを起動できませんでした。{exc}", file=sys.stderr)
         return 1

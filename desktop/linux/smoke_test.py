@@ -20,9 +20,11 @@ void (async () => {
     await AtlasStore.saveProject(project);
     if (!(await AtlasStore.listProjects()).some(row => row.id === project.id)) throw Error('IndexedDB readback');
     await AtlasExports.downloadBackup(project);
+    const network = {ssid: 'Fixture Wi-Fi', bssid: '00:00:5e:00:53:12', band: '2.4',
+                     channel: 6, centerMHz: 2437, widthMHz: 20, rssi: -56, phyModes: ['n']};
     const host = AtlasGraphHost.create({
         model: () => ({contextId: 'smoke', contextLabel: 'Kali smoke test',
-                       scan: {scannedAt: new Date().toISOString(), networks: []}}),
+                       scan: {scannedAt: new Date().toISOString(), networks: [network]}}),
         command: (kind, action) => {
             if (kind === 'channel' && action === 'rescan') document.title = 'atlas-test:graph-ok';
         },
@@ -35,7 +37,8 @@ void (async () => {
 GRAPH_SCRIPT = """
 void (async () => {
     for (let i = 0; i < 200; i++) {
-        if (document.querySelector('#context')?.textContent === 'Kali smoke test') {
+        if (document.querySelector('#context')?.textContent === 'Kali smoke test' &&
+            document.querySelector('.rc-channel-plot svg .rc-trace')) {
             document.querySelector('#once').click();
             return;
         }

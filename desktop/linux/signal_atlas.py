@@ -50,6 +50,9 @@ class Desktop(Gtk.Application):
             self.server = DesktopServer(data)
         except (OSError, ValueError) as error:
             self.exit_code = 1
+            if self.smoke:
+                self.smoke.fail(str(error))
+                return
             dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE,
                                        text="Signal Atlas のローカル画面を起動できません。")
             dialog.format_secondary_text(str(error))

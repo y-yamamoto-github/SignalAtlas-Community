@@ -167,6 +167,7 @@
     }
     function remember(scan) {
       if (!scan || history.at(-1)?.scannedAt === scan.scannedAt) return;
+      const changes = window.AtlasRadioChange.compare(history.at(-1), scan);
       history.push(scan);
       let rows = history.reduce((n, s) => n + s.networks.length, 0);
       while (history.length > 30 || rows > 8000)
@@ -188,9 +189,13 @@
           missing.push({ ...n, absent: true, lastSeenAt: previous.scannedAt });
         });
       }
-      inventory = missing.length
-        ? { ...scan, networks: [...scan.networks, ...missing] }
-        : scan;
+      inventory = {
+        ...scan,
+        networks: [
+          ...scan.networks.map((network, i) => ({ ...network, rssiChange: changes[i] })),
+          ...missing,
+        ],
+      };
     }
     function model(kind) {
       if (!project)
@@ -271,7 +276,7 @@
       if (project) {
         remember(displayedScan());
         if (visible)
-          AtlasCharts.renderInventory(root, inventory);
+          AtlasCharts.renderInventory(root, inventory, { contextId: contextId() });
       } else {
         root.replaceChildren();
       }

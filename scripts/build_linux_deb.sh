@@ -29,7 +29,7 @@ for file in index.html graph-window.html mark.png \
     style.css radio-charts.css map-view.css ssid-signal.css \
     app.js icons.js storage.js exports.js table-sort.js survey-map.js \
     map-camera.js map-gestures.js decay-picker.js map-metrics.js map-view.js \
-    graph-host.js graph-window.js radio-charts.js radio-panel.js point-tests.js \
+    graph-host.js graph-window.js radio-charts.js radio-change.js radio-panel.js point-tests.js \
     signal-timeline.js ssid-signal.js; do
     install -m 644 "$root/static/$file" "$ui/"
 done

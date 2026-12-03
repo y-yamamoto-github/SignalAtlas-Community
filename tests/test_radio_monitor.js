@@ -7,7 +7,9 @@ const { runInNewContext } = require("node:vm");
 
 globalThis.window = {};
 require("../static/storage.js");
+require("../static/radio-change.js");
 require("../static/radio-charts.js");
+require("../static/table-sort.js");
 const panelSource = readFileSync(
   require.resolve("../static/radio-panel.js"),
   "utf8",
@@ -27,8 +29,8 @@ const frame = (index, networks) => ({
   networks,
 });
 
-function monitor() {
-  const elements = new Map();
+function monitor(inventoryRoot) {
+  const elements = new Map(inventoryRoot ? [["ssid-inventory", inventoryRoot]] : []);
   function element(id) {
     if (!elements.has(id))
       elements.set(id, {
@@ -49,7 +51,7 @@ function monitor() {
     storage = new Map();
   let nextTimer = 0;
   const env = {
-    window: { addEventListener() {} },
+    window: { AtlasRadioChange: window.AtlasRadioChange, addEventListener() {} },
     document: { getElementById: element, querySelectorAll: () => [] },
     location: { protocol: "signalatlas:" },
     Option: class {},
@@ -61,6 +63,7 @@ function monitor() {
       networkKey: window.AtlasCharts.networkKey,
       renderInventory(root, scan, options) {
         inventory = { scan, ...options };
+        if (inventoryRoot) window.AtlasCharts.renderInventory(root, scan, options);
       },
     },
     AtlasGraphHost: {
@@ -177,6 +180,125 @@ test("stopping during a scan prevents another and permission guidance keeps anon
   });
   assert.equal(m.element("ssid-access").hidden, true);
   assert.equal(m.inventory().scan.networks[0].ssid, "調査室 / ゲスト");
+});
+
+// DOM operations used by the inventory and its sortable table.
+class InventoryElement {
+  constructor(tag) {
+    this.tag = tag;
+  }
+  children = [];
+  dataset = {};
+  style = { setProperty() {} };
+  textContent = "";
+  value = "";
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { delete this[name]; }
+  addEventListener(name, fn) { this["on" + name] = fn; }
+  focus() { document.activeElement = this; }
+  find(test) {
+    if (test(this)) return this;
+    for (const child of this.children) {
+      const result = child.find(test);
+      if (result) return result;
+    }
+  }
+  contains(target) { return !!this.find(node => node === target); }
+  querySelector(selector) {
+    return this.find(node => selector.startsWith(".")
+      ? node.className?.split(" ").includes(selector.slice(1))
+      : node.tag === selector);
+  }
+}
+
+test("inventory filters compose across scans, preserve sorting, and leave both graphs complete", async (t) => {
+  globalThis.document = { createElement: tag => new InventoryElement(tag) };
+  t.after(() => { delete globalThis.document; });
+  const root = new InventoryElement("div");
+  const m = monitor(root);
+  const weak = { ...station("a1"), ssid: "Lab 2", rssi: -75 };
+  const strong = { ...station("b2"), ssid: "LAB 10", rssi: -40 };
+  const otherBand = { ...station("c3"), ssid: "Lab guest", band: "2.4", channel: 1, centerMHz: 2412 };
+  const previous = { ...station("d4"), ssid: "Lab old" };
+  const anonymous = { ...station("e5"), ssid: "　", bssid: "02:00:00:00:00:00" };
+  async function capture(index, networks) {
+    m.element("radio-scan").onclick();
+    await m.complete(frame(index, networks));
+  }
+  await capture(1, [weak, strong, previous, { ...anonymous, bssid: null }]);
+  await capture(2, [{ ...strong, rssi: -45 }, { ...weak, rssi: -65 }, otherBand, anonymous]);
+
+  const search = root.querySelector(".rc-inventory-search");
+  const band = root.querySelector(".rc-inventory-band");
+  const status = root.querySelector(".rc-inventory-status");
+  const clear = root.querySelector(".rc-inventory-clear");
+  const count = root.querySelector(".rc-inventory-count");
+  const addresses = () => root.querySelector("tbody").children.map(row => row.querySelector(".rc-cell-bssid").textContent);
+  function change(control, value) {
+    control.value = value;
+    const event = control === search ? "oninput" : "onchange";
+    control[event]({ target: control });
+  }
+  assert.match(count.textContent, /今回検出 4 件.*履歴のみ 1 件.*表示 5 \/ 5 件/);
+  change(search, "lAb");
+  change(band, "5");
+  change(status, "current");
+  assert.deepEqual(addresses(), [strong.bssid, weak.bssid]);
+  const changes = () => root.querySelector("tbody").children.map(row => row.querySelector(".rc-cell-delta").textContent);
+  assert.deepEqual(changes(), ["−5 dB", "+10 dB"]);
+  const changeHeading = root.find(node => node.dataset.sortKey === "rssiChange");
+  changeHeading.onclick();
+  assert.deepEqual(addresses(), [strong.bssid, weak.bssid]);
+  changeHeading.onclick();
+  assert.deepEqual(addresses(), [weak.bssid, strong.bssid]);
+  change(status, "previous");
+  assert.deepEqual(addresses(), [previous.bssid]);
+  assert.deepEqual(changes(), ["比較不可"]);
+  assert.match(count.textContent, /今回検出 4 件.*履歴のみ 1 件.*表示 1 \/ 5 件/);
+  change(status, "current");
+  assert.deepEqual(addresses(), [weak.bssid, strong.bssid]);
+  change(search, "02-24-13-45-00-B2");
+  assert.deepEqual(addresses(), [strong.bssid]);
+  change(search, "0224134500A1");
+  assert.deepEqual(addresses(), [weak.bssid]);
+  change(search, "02:00:00:00:00:00");
+  assert.deepEqual(addresses(), []);
+  assert.equal(root.querySelector(".rc-empty").hidden, false);
+  assert.match(count.textContent, /表示 0 \/ 5 件/);
+  change(search, "未取得");
+  assert.match(addresses()[0], /未取得/);
+  assert.equal(addresses().length, 1);
+
+  const graphBssids = kind => Array.from(m.commands.model(kind).scan.networks, n => n.bssid);
+  const expected = [strong.bssid, weak.bssid, otherBand.bssid, anonymous.bssid];
+  assert.deepEqual(graphBssids("channel"), expected);
+  assert.deepEqual(graphBssids("signal"), expected);
+  assert.equal(m.commands.model("signal").history.length, 2);
+
+  search.focus();
+  await capture(3, [weak]);
+  assert.equal(root.querySelector(".rc-inventory-search"), search);
+  assert.equal(document.activeElement, search);
+  assert.equal(search.value, "未取得");
+  assert.deepEqual(addresses(), []);
+  assert.match(count.textContent, /今回検出 1 件.*履歴のみ 3 件.*表示 0 \/ 4 件/);
+  clear.onclick();
+  assert.equal(search.value, "");
+  assert.equal(band.value, "all");
+  assert.equal(status.value, "all");
+  assert.deepEqual(addresses().sort(), [weak.bssid, strong.bssid, otherBand.bssid, previous.bssid]);
+  change(search, "Lab old");
+  change(status, "previous");
+  m.panel.update({ id: "new-survey", name: "別調査", demo: true, points: [], radioScans: [] });
+  assert.equal(search.value, "");
+  assert.equal(status.value, "all");
+  assert.deepEqual(addresses(), []);
+  assert.match(root.querySelector(".rc-empty").textContent, /周辺をスキャン/);
+  await capture(4, []);
+  assert.match(count.textContent, /今回検出 0 件.*履歴のみ 0 件.*表示 0 \/ 0 件/);
+  assert.match(root.querySelector(".rc-empty").textContent, /検出されませんでした/);
 });
 
 test("breakdowns migrate the old signal selection and remember separate choices for each graph and place", () => {

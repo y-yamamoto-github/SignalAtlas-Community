@@ -1225,6 +1225,7 @@
     { key: "ssid", label: "SSID", value: n => n.ssid?.trim() ? n.ssid : null },
     { key: "bssid", label: "BSSID", value: bssidNumber },
     { key: "rssi", label: "電波強度", value: n => n.rssi },
+    { key: "rssiChange", label: "前回比", value: n => n.rssiChange },
     { key: "channel", label: "主ch", value: n => n.channel },
     { key: "band", label: "周波数帯", value: n => n.band ? Number(n.band) : null },
     { key: "widthMHz", label: "幅", value: n => n.widthMHz },
@@ -1238,10 +1239,61 @@
   ];
   const inventoryState = new WeakMap();
 
-  function renderInventory(root, scan) {
-    const state = inventoryState.get(root);
-    if (state && state.scan === scan && root.contains(state.el)) return;
-    const sort = state?.sort ?? window.AtlasTableSort.create(inventoryColumns);
+  function inventoryRow(n) {
+    const tr = node("tr");
+    if (n.absent) tr.className = "rc-absent";
+    const name = node("th", "rc-network-name");
+    name.scope = "row";
+    const swatch = node("i", "rc-swatch");
+    swatch.style.backgroundColor = networkColor(n.key);
+    name.append(swatch, node("span", "", n.label));
+    const address = node("td", "rc-cell-bssid", n.bssid || "未取得 · 観測 " + n.observation);
+    const strength = node("td", "rc-cell-rssi", units(n.rssi, "dBm"));
+    const delta = node("td", "rc-cell-delta", window.AtlasRadioChange.format(n.rssiChange));
+    delta.title = "同じ計測位置の直前のスキャンと比較した電波強度の差";
+    if (n.rssiChange > 0) delta.dataset.change = "increase";
+    if (n.rssiChange < 0) delta.dataset.change = "decrease";
+    if (validRssi(n.rssi)) {
+      const meter = node("span", "rc-signal-meter");
+      meter.setAttribute("aria-hidden", "true");
+      const percent = Math.max(0, Math.min(100, ((n.rssi + 100) / 70) * 100));
+      meter.style.setProperty("--strength", percent + "%");
+      strength.append(meter);
+    }
+    if (n.absent) {
+      const when = Date.parse(n.lastSeenAt);
+      strength.append(
+        node(
+          "small",
+          "",
+          "今回未検出" +
+            (Number.isFinite(when) ? " · 最終 " + hours.format(when) : ""),
+        ),
+      );
+    }
+    const values = [
+      n.channel ?? "—",
+      n.band ? n.band + " GHz" : "—",
+      units(n.widthMHz, "MHz"),
+      n.phyModes?.length ? "802.11 " + n.phyModes.join(" / ") : "—",
+      n.security || "—",
+      units(channelMHz(n.band, n.channel), "MHz"),
+      units(n.centerMHz, "MHz"),
+      units(n.noiseDbm, "dBm"),
+      n.countryCode || "—",
+      units(n.beaconIntervalMs, "ms"),
+    ];
+    tr.append(
+      name,
+      address,
+      strength,
+      delta,
+      ...values.map((v) => node("td", "", v)),
+    );
+    return tr;
+  }
+
+  function createInventory() {
     const el = node("section", "card rc-inventory");
     el.tabIndex = -1;
     const header = node("div", "rc-inventory-head");
@@ -1249,108 +1301,135 @@
     const count = node("span", "rc-inventory-count");
     count.setAttribute("role", "status");
     heading.append(node("h3", "", "検出ネットワーク"), count);
-    const rows = indexedNetworks(scan).sort(
-      (a, b) => Number(!!a.absent) - Number(!!b.absent) || b.rssi - a.rssi,
-    );
-    count.textContent = rows.length + " 件";
     header.append(heading);
-    el.append(header);
-    let wrap;
-    if (!rows.length) {
-      el.append(
-        node(
-          "p",
-          "rc-empty",
-          scan
+
+    const filters = node("div", "rc-inventory-filters");
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "検出ネットワークの絞り込み");
+    function field(title, control) {
+      const label = node("label");
+      label.append(node("span", "", title), control);
+      filters.append(label);
+    }
+    const search = node("input", "rc-inventory-search");
+    search.type = "search";
+    search.placeholder = "名前またはアドレス";
+    search.autocomplete = "off";
+    search.spellcheck = false;
+    field("SSID / BSSID", search);
+
+    function selectFilter(title, className, options) {
+      const select = node("select", className);
+      for (const [value, text] of options) {
+        const option = node("option", "", text);
+        option.value = value;
+        select.append(option);
+      }
+      field(title, select);
+      return select;
+    }
+    const band = selectFilter("周波数帯", "rc-inventory-band", [
+      ["all", "すべて"], ...bandNames.map(value => [value, value + " GHz"]),
+    ]);
+    const status = selectFilter("検出状態", "rc-inventory-status", [
+      ["all", "すべて"], ["current", "今回検出"], ["previous", "履歴のみ"],
+    ]);
+
+    const clear = button("絞り込みを解除", () => {
+      resetFilters();
+      applyFilters();
+      search.focus();
+    }, "rc-list-action rc-inventory-clear");
+    filters.append(clear);
+    const empty = node("p", "rc-empty");
+    const wrap = node("div", "rc-inventory-scroll");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", "SSID一覧のスクロール領域");
+    const table = node("table");
+    table.setAttribute("aria-label", "観測したWi-Fiネットワーク");
+    const headings = node("tr");
+    const thead = node("thead");
+    thead.append(headings);
+    const body = node("tbody");
+    table.append(thead, body);
+    wrap.append(table);
+    el.append(header, filters, empty, wrap);
+
+    let scan, context, rows = [], currentCount = 0;
+    const rowElements = new Map();
+    const sort = window.AtlasTableSort.create(inventoryColumns);
+    sort.header(headings, showRows);
+    function resetFilters() {
+      search.value = "";
+      band.value = "all";
+      status.value = "all";
+    }
+    function applyFilters() {
+      wrap.scrollTop = 0;
+      showRows();
+    }
+    search.addEventListener("input", applyFilters);
+    band.addEventListener("change", applyFilters);
+    status.addEventListener("change", applyFilters);
+
+    function showRows() {
+      const query = search.value.trim().toLowerCase();
+      const macQuery = /^[a-f0-9:.-]+$/.test(query) ? query.replace(/[:.-]/g, "") : "";
+      const filtered = rows.filter(n => {
+        if (band.value !== "all" && band.value !== n.band) return false;
+        if (status.value === "current" && n.absent) return false;
+        if (status.value === "previous" && !n.absent) return false;
+        return n.label.toLowerCase().includes(query)
+          || (macQuery && n.bssid?.replaceAll(":", "").includes(macQuery));
+      });
+      clear.disabled = !search.value && band.value === "all" && status.value === "all";
+      const summary = "今回検出 " + currentCount + " 件 · 履歴のみ " + (rows.length - currentCount)
+        + " 件 · 表示 " + filtered.length + " / " + rows.length + " 件";
+      if (count.textContent !== summary) count.textContent = summary;
+      if (!filtered.length) {
+        empty.textContent = rows.length
+          ? "絞り込み条件に一致するネットワークはありません。"
+          : scan
             ? "このスキャンで周辺のWi-Fiは検出されませんでした。"
-            : "「周辺をスキャン」で、現在地のWi-Fiを取得できます。",
-        ),
+            : "「周辺をスキャン」で、現在地のWi-Fiを取得できます。";
+        if (wrap.contains(document.activeElement)) search.focus({ preventScroll: true });
+      }
+      empty.hidden = filtered.length > 0;
+      wrap.hidden = !filtered.length;
+      body.replaceChildren(...sort.order(filtered).map(n => {
+        if (!rowElements.has(n)) rowElements.set(n, inventoryRow(n));
+        return rowElements.get(n);
+      }));
+    }
+
+    function update(nextScan, nextContext) {
+      if (context === nextContext && scan === nextScan) return;
+      if (context !== nextContext) {
+        resetFilters();
+        wrap.scrollTop = 0;
+        wrap.scrollLeft = 0;
+      }
+      context = nextContext;
+      scan = nextScan;
+      rows = indexedNetworks(scan).sort(
+        (a, b) => Number(!!a.absent) - Number(!!b.absent) || b.rssi - a.rssi,
       );
-    } else {
-      wrap = node("div", "rc-inventory-scroll");
-      wrap.tabIndex = 0;
-      wrap.setAttribute("role", "region");
-      wrap.setAttribute("aria-label", "SSID一覧のスクロール領域");
-      const table = node("table");
-      table.setAttribute("aria-label", "観測したWi-Fiネットワーク");
-      const headings = node("tr");
-      const thead = node("thead");
-      thead.append(headings);
-      const body = node("tbody");
-      const rowElements = new Map();
-      for (const n of rows) {
-        const tr = node("tr");
-        if (n.absent) tr.className = "rc-absent";
-        const name = node("th", "rc-network-name");
-        name.scope = "row";
-        const swatch = node("i", "rc-swatch");
-        swatch.style.backgroundColor = networkColor(n.key);
-        name.append(swatch, node("span", "", n.label));
-        const address = node("td", "rc-cell-bssid", n.bssid || "未取得 · 観測 " + n.observation);
-        const strength = node("td", "rc-cell-rssi", units(n.rssi, "dBm"));
-        if (validRssi(n.rssi)) {
-          const meter = node("span", "rc-signal-meter");
-          meter.setAttribute("aria-hidden", "true");
-          const percent = Math.max(0, Math.min(100, ((n.rssi + 100) / 70) * 100));
-          meter.style.setProperty("--strength", percent + "%");
-          strength.append(meter);
-        }
-        if (n.absent) {
-          const when = Date.parse(n.lastSeenAt);
-          strength.append(
-            node(
-              "small",
-              "",
-              "今回未検出" +
-                (Number.isFinite(when) ? " · 最終 " + hours.format(when) : ""),
-            ),
-          );
-        }
-        const values = [
-          n.channel ?? "—",
-          n.band ? n.band + " GHz" : "—",
-          units(n.widthMHz, "MHz"),
-          n.phyModes?.length ? "802.11 " + n.phyModes.join(" / ") : "—",
-          n.security || "—",
-          units(channelMHz(n.band, n.channel), "MHz"),
-          units(n.centerMHz, "MHz"),
-          units(n.noiseDbm, "dBm"),
-          n.countryCode || "—",
-          units(n.beaconIntervalMs, "ms"),
-        ];
-        tr.append(
-          name,
-          address,
-          strength,
-          ...values.map((v) => node("td", "", v)),
-        );
-        rowElements.set(n, tr);
-      }
-      function orderRows() {
-        body.replaceChildren(...sort.order(rows).map(n => rowElements.get(n)));
-      }
-      sort.header(headings, orderRows);
-      orderRows();
-      table.append(thead, body);
-      wrap.append(table);
-      el.append(wrap);
+      rowElements.clear();
+      currentCount = rows.filter(n => !n.absent).length;
+      showRows();
     }
-    const oldWrap = state?.el.querySelector(".rc-inventory-scroll");
-    const left = oldWrap?.scrollLeft || 0,
-      top = oldWrap?.scrollTop || 0;
-    const focused = document.activeElement;
-    const focusInside = state?.el.contains(focused);
-    root.replaceChildren(el);
-    inventoryState.set(root, { scan, el, sort });
-    if (focusInside) {
-      const key = focused.dataset.sortKey;
-      const target = key ? el.querySelector('button[data-sort-key="' + key + '"]') : null;
-      (target || wrap || el).focus({ preventScroll: true });
+    return { el, update };
+  }
+
+  function renderInventory(root, scan, { contextId = null } = {}) {
+    let view = inventoryState.get(root);
+    if (!view) {
+      view = createInventory();
+      inventoryState.set(root, view);
     }
-    if (wrap) {
-      wrap.scrollLeft = left;
-      wrap.scrollTop = top;
-    }
+    if (!root.contains(view.el)) root.replaceChildren(view.el);
+    view.update(scan, contextId);
   }
 
   function units(value, unit) {

@@ -1,12 +1,11 @@
 """Serve the desktop WebView on a stable, authenticated loopback origin."""
 
 from http import HTTPStatus
-from http.server import ThreadingHTTPServer
 import hmac
 import secrets
 from threading import Thread
 
-from app import SurveyHandler
+from app import SurveyHandler, SurveyServer
 
 
 class DesktopHandler(SurveyHandler):
@@ -41,7 +40,7 @@ class DesktopHandler(SurveyHandler):
         super()._serve(head)
 
 
-class DesktopServer(ThreadingHTTPServer):
+class DesktopServer(SurveyServer):
     def __init__(self, profile):
         profile.mkdir(mode=0o700, parents=True, exist_ok=True)
         port_file = profile / "origin-port"

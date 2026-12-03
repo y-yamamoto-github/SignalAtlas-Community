@@ -590,6 +590,36 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.rc-inventory-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  padding: 0 18px 14px;
+}
+.rc-inventory-filters label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.rc-inventory-filters label:first-child {
+  flex: 0 1 18rem;
+}
+.rc-inventory-filters input,
+.rc-inventory-filters select {
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  color: var(--ink);
+  background: var(--surface-inset);
+  font-size: 14px;
+}
+.rc-inventory-clear {
+  min-height: 34px;
+}
 .rc-list-action:first-child {
   background: #16393c;
   border-color: #376c6b;
@@ -675,6 +705,16 @@
   font-family: ui-monospace, SFMono-Regular, monospace;
   font-weight: 650;
 }
+.rc-cell-delta {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rc-cell-delta[data-change="increase"] {
+  color: var(--green);
+}
+.rc-cell-delta[data-change="decrease"] {
+  color: var(--amber);
+}
 .rc-signal-meter {
   display: block;
   width: 47px;
@@ -731,6 +771,12 @@
   }
   .rc-inventory-head {
     padding: 12px;
+  }
+  .rc-inventory-filters {
+    padding: 0 12px 12px;
+  }
+  .rc-inventory-filters label:first-child {
+    flex-basis: 100%;
   }
   .rc-inventory th,
   .rc-inventory td {

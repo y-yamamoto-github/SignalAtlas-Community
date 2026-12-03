@@ -182,17 +182,20 @@ test("stopping during a scan prevents another and permission guidance keeps anon
   assert.equal(m.inventory().scan.networks[0].ssid, "調査室 / ゲスト");
 });
 
-// DOM operations used by the inventory and its sortable table.
+// DOM operations used by the inventory and channel summaries. A zero-width
+// viewport skips the SVG layout, as it would in a hidden graph window.
 class InventoryElement {
   constructor(tag) {
     this.tag = tag;
   }
   children = [];
+  clientWidth = 0;
   dataset = {};
   style = { setProperty() {} };
   textContent = "";
   value = "";
   append(...children) { this.children.push(...children); }
+  add(option) { this.append(option); }
   replaceChildren(...children) { this.children = children; }
   setAttribute(name, value) { this[name] = value; }
   removeAttribute(name) { delete this[name]; }
@@ -206,10 +209,15 @@ class InventoryElement {
     }
   }
   contains(target) { return !!this.find(node => node === target); }
-  querySelector(selector) {
-    return this.find(node => selector.startsWith(".")
-      ? node.className?.split(" ").includes(selector.slice(1))
-      : node.tag === selector);
+  matches(selector) {
+    return selector.split(", ").some(part => part.startsWith(".")
+      ? this.className?.split(" ").includes(part.slice(1))
+      : this.tag === part);
+  }
+  querySelector(selector) { return this.find(node => node.matches(selector)); }
+  querySelectorAll(selector) {
+    return this.children.flatMap(child =>
+      (child.matches(selector) ? [child] : []).concat(child.querySelectorAll(selector)));
   }
 }
 
@@ -299,6 +307,51 @@ test("inventory filters compose across scans, preserve sorting, and leave both g
   await capture(4, []);
   assert.match(count.textContent, /今回検出 0 件.*履歴のみ 0 件.*表示 0 \/ 0 件/);
   assert.match(root.querySelector(".rc-empty").textContent, /検出されませんでした/);
+});
+
+test("channel overlap counts and recommendation use current APs even when the inventory hides them", async (t) => {
+  globalThis.document = { createElement: tag => new InventoryElement(tag) };
+  globalThis.Option = class extends InventoryElement {
+    constructor(text, value) { super("option"); this.textContent = text; this.value = value; }
+  };
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  t.after(() => { delete globalThis.document; delete globalThis.Option; delete globalThis.ResizeObserver; });
+  const root = new InventoryElement("div"), graph = new InventoryElement("div");
+  const m = monitor(root);
+  const office = (suffix, channel, rssi) => ({
+    ...station(suffix), ssid: "Office", band: "2.4", channel, rssi, centerMHz: 2407 + 5 * channel,
+  });
+  const main = office("01", 1, -45), peer = office("02", 8, -50), missing = office("03", 11, -30);
+  m.element("radio-scan").onclick();
+  await m.complete(frame(1, [main, missing]));
+  m.element("radio-scan").onclick();
+  await m.complete(frame(2, [main, peer, station("04")]));
+  const inventoryAddresses = () => root.querySelectorAll(".rc-cell-bssid").map(cell => cell.textContent);
+  assert.ok(inventoryAddresses().includes(missing.bssid));
+
+  function channelSummary() {
+    window.AtlasCharts.renderWindow(graph, "channel", m.commands.model("channel"), { band: "2.4", selectedChannel: 9 });
+    return {
+      counts: Object.fromEntries(graph.querySelector(".rc-counts").children.map(metric =>
+        [metric.querySelector("span").textContent, Number(metric.querySelector("strong").textContent)])),
+      recommendation: graph.querySelector(".rc-rec-value").textContent,
+      breakdown: graph.querySelector(".rc-network-key").querySelectorAll("input").map(input => input.value),
+    };
+  }
+  // At ch 9 only the current peer on ch 8 overlaps. Among 1/6/11, ch 11
+  // overlaps the peer least while avoiding the main AP. The cached ch 11 AP
+  // would change the recommendation, as would ignoring the current peer.
+  const expected = {
+    counts: { "同じ主ch": 0, "別主chで重複": 1, "範囲不明": 0 },
+    recommendation: "ch 11",
+    breakdown: [main, peer].map(n => "bssid:2.4:" + n.bssid),
+  };
+  assert.deepEqual(channelSummary(), expected);
+  const search = root.querySelector(".rc-inventory-search");
+  search.value = main.bssid;
+  search.oninput({ target: search });
+  assert.deepEqual(inventoryAddresses(), [main.bssid]);
+  assert.deepEqual(channelSummary(), expected);
 });
 
 test("breakdowns migrate the old signal selection and remember separate choices for each graph and place", () => {
